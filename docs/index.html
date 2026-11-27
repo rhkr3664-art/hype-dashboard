@@ -166,6 +166,17 @@ section { margin-top: 40px; }
 .c-gray { --accent: var(--ink-2); }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 
+/* A/B 결과 영역 (실험 시작 후 PM이 가장 먼저 보는 곳) */
+.ab { margin-top: 24px; }
+.ab .card { --accent: var(--cur); }
+.ab .status { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; background: var(--chip); color: var(--ink-2); white-space: nowrap; }
+.ab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.ab-cell { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.ab-cell .k { font-size: 12px; color: var(--muted); }
+.ab-cell .v { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.ab-cell .d { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.ab .rule { font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+
 /* charts */
 .chart { position: relative; width: 100%; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -934,6 +945,38 @@ footer { margin: 48px 0 40px; color: var(--muted); font-size: 12.5px; }
         wow('rv7')));
   }
 
+  // A/B 결과: 같은 기간 대조군 vs 실험군을 나란히 본다 (전후 비교 아님).
+  // data.json에 ab가 들어오기 전에는 설계와 기준값만 보여 준다.
+  function abSection(D) {
+    const ab = D.ab || null, K = D.kpi, G = D.guardrail;
+    const p2 = x => x == null ? '–' : (+x).toFixed(2) + '%';
+    const r3 = g => (g.numerator / g.denominator * 100).toFixed(3) + '%';
+    const arm = (a, k) => (ab && ab[a] && ab[a][k] != null) ? ab[a][k] : null;
+    const diff = k => { const c = arm('control', k), t = arm('treatment', k); return c == null || t == null ? null : t - c; };
+    const pp = x => x == null ? '–' : (x > 0 ? '+' : '') + x.toFixed(2) + '%p';
+    const cell = (k, v, d) => el('div', { class: 'ab-cell' }, el('div', { class: 'k', text: k }), el('div', { class: 'v', text: v }), d ? el('div', { class: 'd', text: d }) : null);
+    const status = ab ? `진행 ${ab.day}일째 / ${ab.days}일` : '실험 시작 전';
+    const n = a => arm(a, 'users') == null ? '–' : `${nf.format(arm(a, 'users'))}명 · ${nf.format(arm(a, 'schools') || 0)}개 학교`;
+    return el('section', { class: 'ab' },
+      el('div', { class: 'card' },
+        el('div', { class: 'card-head' },
+          el('div', {}, el('h3', { text: 'A/B 테스트 결과 · 대조군 vs 실험군 (같은 기간)' }),
+            el('div', { class: 'sub', text: '배정 단위: 학교 · 같은 반 친구끼리 서로 영향을 주므로 사람 단위로 나누지 않음' })),
+          el('span', { class: 'status', text: status })),
+        el('div', { class: 'ab-grid' },
+          cell('주 지표 · 받은 투표 확인 → 10분 내 시작률',
+            ab ? `${p2(arm('control', 'open_start_10m'))} → ${p2(arm('treatment', 'open_start_10m'))}` : `기준값 ${p2(K.open_start_10m.value)}`,
+            ab ? `차이 ${pp(diff('open_start_10m'))}` : '대조군 vs 실험군 차이는 실험 시작 후 표시'),
+          cell('결과 지표 · D1 재방문율',
+            ab ? `${p2(arm('control', 'd1_return'))} → ${p2(arm('treatment', 'd1_return'))}` : `기준값 ${p2(K.d1_return.value)}`,
+            ab ? `차이 ${pp(diff('d1_return'))}` : '시작이 늘어 재방문까지 이어지는지 확인'),
+          cell('가드레일 · 신고 / 차단 / 공유',
+            ab ? (ab.guardrail_ok ? '기준선 안' : '기준선 밖 · 중단 검토') : `기준값 ${r3(G.report_users)} / ${r3(G.block_users)} / ${p2(G.open_share.value)}`,
+            ab ? null : `신고 ${nf.format(G.report_users.numerator)}건 · 차단 ${nf.format(G.block_users.numerator)}건 (7/25~8/10) · 아주 작은 비율이라 건수도 함께 본다`),
+          cell('그룹별 인원', ab ? `대조 ${n('control')}` : '–', ab ? `실험 ${n('treatment')}` : '배정 후 표시')),
+        el('div', { class: 'rule', text: '판단 기준: 신고·차단 비율이 대조군보다 오르거나 공유 이용률이 떨어지면 실험 중단을 검토한다 · 신고·차단·공유는 오르면 빨강/초록 방향이 지표마다 다르다' })));
+  }
+
   function render(D) {
     DAILY = D.daily; DAILY.forEach(r => { BYDATE[r.date] = r; });
     FIRST = DAILY[0].date; LAST = DAILY[DAILY.length - 1].date;
@@ -956,7 +999,7 @@ footer { margin: 48px 0 40px; color: var(--muted); font-size: 12.5px; }
       $('#ai').hidden = false;
     }
     renderKpis(D);
-    $('#app').replaceChildren(el('div', { class: 'viewbar', id: 'viewbar' }), el('div', { id: 'body' }));
+    $('#app').replaceChildren(abSection(D), el('div', { class: 'viewbar', id: 'viewbar' }), el('div', { id: 'body' }));
     renderViewbar(D);
     renderBody(D);
   }
